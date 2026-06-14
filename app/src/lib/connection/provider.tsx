@@ -12,7 +12,6 @@ import {
 } from "react";
 import { BleTransport } from "./ble";
 import { SerialTransport } from "./serial";
-import { KeyboardTransport } from "./keyboard";
 import type {
   BrailleInput,
   ConnectionStatus,
@@ -27,16 +26,14 @@ interface ConnectionContextValue {
   transportKind: TransportKind | null;
   connect(kind: TransportKind): Promise<void>;
   disconnect(): Promise<void>;
-  /** Subscribe to braille input events. Returns an unsubscribe function. */
   subscribe(listener: InputListener): () => void;
+  sendCommand(cmd: number): void;
   bleSupported: boolean;
   serialSupported: boolean;
 }
 
 const ConnectionContext = createContext<ConnectionContextValue | null>(null);
 
-// Browser capabilities never change at runtime; an empty store keeps the
-// values hydration-safe (false on the server, real value after hydration).
 const subscribeNever = () => () => {};
 
 export function ConnectionProvider({ children }: { children: ReactNode }) {
@@ -44,6 +41,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [transportKind, setTransportKind] = useState<TransportKind | null>(null);
   const transportRef = useRef<Transport | null>(null);
   const listenersRef = useRef<Set<InputListener>>(new Set());
+
   const bleSupported = useSyncExternalStore(
     subscribeNever,
     () => BleTransport.isSupported(),
@@ -71,11 +69,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     async (kind: TransportKind) => {
       await disconnect();
       const transport: Transport =
-        kind === "ble"
-          ? new BleTransport()
-          : kind === "serial"
-            ? new SerialTransport()
-            : new KeyboardTransport();
+        kind === "ble" ? new BleTransport() : new SerialTransport();
 
       setStatus("connecting");
       try {
@@ -103,6 +97,10 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     return () => listenersRef.current.delete(listener);
   }, []);
 
+  const sendCommand = useCallback((cmd: number) => {
+    transportRef.current?.sendCommand(cmd);
+  }, []);
+
   return (
     <ConnectionContext.Provider
       value={{
@@ -111,6 +109,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         connect,
         disconnect,
         subscribe,
+        sendCommand,
         bleSupported,
         serialSupported,
       }}

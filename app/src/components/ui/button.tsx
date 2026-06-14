@@ -10,11 +10,11 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "btn-3d [--btn-shadow:var(--color-duo-green-dark)] bg-primary font-extrabold tracking-wide text-primary-foreground uppercase hover:bg-primary/90",
+          "btn-3d [--btn-shadow:var(--color-bee-dark)] bg-primary font-extrabold tracking-wide text-primary-foreground uppercase hover:bg-primary/90",
         outline:
-          "btn-3d [--btn-shadow:var(--color-duo-gray)] border-2 border-border bg-background font-extrabold tracking-wide text-duo-blue uppercase hover:bg-muted aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
+          "btn-3d [--btn-shadow:var(--color-bee-gray)] border-2 border-border bg-background font-extrabold tracking-wide text-ink uppercase hover:bg-muted aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50 dark:text-foreground",
         secondary:
-          "btn-3d [--btn-shadow:var(--color-duo-blue-dark)] bg-duo-blue font-extrabold tracking-wide text-white uppercase hover:bg-duo-blue/90 aria-expanded:bg-duo-blue",
+          "btn-3d [--btn-shadow:var(--color-ink-dark)] bg-ink font-extrabold tracking-wide text-white uppercase hover:bg-ink/90 aria-expanded:bg-ink",
         ghost:
           "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
         destructive:

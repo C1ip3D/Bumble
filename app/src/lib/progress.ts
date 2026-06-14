@@ -1,21 +1,36 @@
 /**
- * Learner progress persisted to localStorage: completed lessons, XP, streak.
+ * Learner progress persisted to localStorage: completed lessons, XP, streak,
+ * the Honey currency wallet, owned shop prizes, and best Rapid Review scores.
  */
 
 import { useSyncExternalStore } from "react";
 
-const KEY = "braillekeys.progress";
+const KEY = "bumble.progress";
 
 export interface Progress {
   completedLessons: string[];
   xp: number;
+  /** Honey — the spendable currency, earned by accuracy. */
+  honey: number;
+  /** Shop prize ids the learner has unlocked. */
+  prizes: string[];
   /** Consecutive days with at least one completed lesson. */
   streak: number;
   /** ISO date (yyyy-mm-dd) of the last day a lesson was completed. */
   lastActive: string | null;
+  /** Best Rapid Review score per unit id. */
+  bestRapid: Record<string, number>;
 }
 
-const EMPTY: Progress = { completedLessons: [], xp: 0, streak: 0, lastActive: null };
+const EMPTY: Progress = {
+  completedLessons: [],
+  xp: 0,
+  honey: 0,
+  prizes: [],
+  streak: 0,
+  lastActive: null,
+  bestRapid: {},
+};
 
 export function loadProgress(): Progress {
   if (typeof window === "undefined") return EMPTY;
@@ -30,29 +45,52 @@ export function loadProgress(): Progress {
 
 function save(p: Progress) {
   localStorage.setItem(KEY, JSON.stringify(p));
-  window.dispatchEvent(new CustomEvent("braillekeys:progress"));
+  window.dispatchEvent(new CustomEvent("bumble:progress"));
 }
 
 function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export function completeLesson(lessonId: string, xpEarned: number): Progress {
-  const p = loadProgress();
+/** Bump the daily streak if this is the first activity today. */
+function touchStreak(p: Progress) {
   const day = today();
-
   if (p.lastActive !== day) {
     const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
     p.streak = p.lastActive === yesterday ? p.streak + 1 : 1;
     p.lastActive = day;
   }
+}
 
-  if (!p.completedLessons.includes(lessonId)) {
-    p.completedLessons.push(lessonId);
-  }
+export function completeLesson(lessonId: string, xpEarned: number, honeyEarned = 0): Progress {
+  const p = loadProgress();
+  touchStreak(p);
+  if (!p.completedLessons.includes(lessonId)) p.completedLessons.push(lessonId);
   p.xp += xpEarned;
+  p.honey += honeyEarned;
   save(p);
   return p;
+}
+
+/** Record a Rapid Review run; keeps the best score and adds rewards. */
+export function completeRapid(unitId: string, score: number, xpEarned: number, honeyEarned: number): Progress {
+  const p = loadProgress();
+  touchStreak(p);
+  p.xp += xpEarned;
+  p.honey += honeyEarned;
+  p.bestRapid = { ...p.bestRapid, [unitId]: Math.max(p.bestRapid[unitId] ?? 0, score) };
+  save(p);
+  return p;
+}
+
+/** Try to buy a prize; returns true if affordable and newly owned. */
+export function buyPrize(id: string, cost: number): boolean {
+  const p = loadProgress();
+  if (p.prizes.includes(id) || p.honey < cost) return false;
+  p.honey -= cost;
+  p.prizes.push(id);
+  save(p);
+  return true;
 }
 
 export function isLessonCompleted(lessonId: string): boolean {
@@ -62,10 +100,10 @@ export function isLessonCompleted(lessonId: string): boolean {
 /* ----- React binding (hydration-safe via useSyncExternalStore) ----- */
 
 function subscribeProgress(cb: () => void) {
-  window.addEventListener("braillekeys:progress", cb);
+  window.addEventListener("bumble:progress", cb);
   window.addEventListener("storage", cb);
   return () => {
-    window.removeEventListener("braillekeys:progress", cb);
+    window.removeEventListener("bumble:progress", cb);
     window.removeEventListener("storage", cb);
   };
 }

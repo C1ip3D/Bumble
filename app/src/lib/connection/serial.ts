@@ -7,8 +7,8 @@ export class SerialTransport implements Transport {
   readonly kind = "serial" as const;
   private port: SerialPort | null = null;
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  private writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
   private parser: BrailleStreamParser | null = null;
-  private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private closing = false;
 
   static isSupported(): boolean {
@@ -22,7 +22,10 @@ export class SerialTransport implements Transport {
     this.port = await navigator.serial.requestPort();
     await this.port.open({ baudRate: BAUD_RATE });
 
-    // Read loop runs in the background until the port closes.
+    if (this.port.writable) {
+      this.writer = this.port.writable.getWriter();
+    }
+
     void this.readLoop(onDisconnect);
   }
 
@@ -34,10 +37,7 @@ export class SerialTransport implements Transport {
           for (;;) {
             const { value, done } = await this.reader.read();
             if (done) break;
-            if (value && this.parser) {
-              this.parser.pushBytes(value);
-              this.scheduleFlush();
-            }
+            if (value && this.parser) this.parser.pushBytes(value);
           }
         } finally {
           this.reader.releaseLock();
@@ -51,24 +51,17 @@ export class SerialTransport implements Transport {
     }
   }
 
-  private scheduleFlush() {
-    if (this.flushTimer) clearTimeout(this.flushTimer);
-    this.flushTimer = setTimeout(() => this.parser?.flush(), 80);
+  sendCommand(cmd: number) {
+    if (!this.writer) return;
+    this.writer.write(new Uint8Array([cmd])).catch(() => {});
   }
 
   async disconnect() {
     this.closing = true;
-    if (this.flushTimer) clearTimeout(this.flushTimer);
-    try {
-      await this.reader?.cancel();
-    } catch {
-      // reader already done
-    }
-    try {
-      await this.port?.close();
-    } catch {
-      // port already closed
-    }
+    try { await this.reader?.cancel(); } catch { /* already done */ }
+    try { this.writer?.releaseLock(); } catch { /* already released */ }
+    try { await this.port?.close(); } catch { /* already closed */ }
     this.port = null;
+    this.writer = null;
   }
 }

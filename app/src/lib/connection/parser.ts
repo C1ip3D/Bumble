@@ -1,84 +1,90 @@
 import type { BrailleInput } from "./types";
 
+type State = "idle" | "sawD" | "dots" | "sawM" | "skipLine";
+
 /**
- * Streaming parser for ESP32 output. Handles two message styles, in any mix,
- * with or without newlines:
+ * ASCII stream parser for the ESP32 output protocol.
  *
- *  - Translated characters: plain ASCII, e.g. `h`, `i`, ` `
- *  - Raw dot patterns:      `D:101000` (dots 1..6 as binary digits)
- *  - Backspace:             ASCII BS (0x08) or DEL (0x7f)
+ * Recognized inputs:
+ *   D:XXXXXX\n  — 6 binary digits (dots 1–6) → { type: "dots", mask }
+ *   0x20        — space                       → { type: "char", char: " " }
+ *   0x08 / 0x7f — backspace / DEL             → { type: "backspace" }
+ *   M:N\n       — mode-change notice          → silently consumed
+ *   anything else                             → silently dropped
  *
- * Newlines and carriage returns are ignored as separators.
+ * The D: prefix disambiguates the letter 'd' (a valid braille output) from
+ * the start of a dot-pattern message: if 'D'/'d' is not followed by ':' the
+ * saved letter is emitted as a char and the current byte is reprocessed.
  */
 export class BrailleStreamParser {
-  private state: "idle" | "sawD" | "dots" = "idle";
-  private dotBits = "";
+  private state: State = "idle";
+  private dotBuf = "";
+  private savedLetter = "";
 
   constructor(private readonly emit: (e: BrailleInput) => void) {}
 
-  push(text: string) {
-    for (const ch of text) {
-      this.pushChar(ch);
-    }
-  }
-
   pushBytes(bytes: Uint8Array) {
-    this.push(new TextDecoder().decode(bytes));
+    for (const byte of bytes) this.pushByte(byte);
   }
 
-  private pushChar(ch: string) {
-    if (this.state === "sawD") {
-      if (ch === ":") {
-        this.state = "dots";
-        this.dotBits = "";
-        return;
-      }
-      // It was just a plain letter d/D after all.
-      this.emitChar("d");
-      this.state = "idle";
-      // fall through to process ch normally
-    }
+  private pushByte(byte: number) {
+    const ch = String.fromCharCode(byte);
 
-    if (this.state === "dots") {
-      if (ch === "0" || ch === "1") {
-        this.dotBits += ch;
-        if (this.dotBits.length === 6) {
-          const mask = this.dotBits
-            .split("")
-            .reduce((m, bit, i) => (bit === "1" ? m | (1 << i) : m), 0);
-          this.emit({ type: "dots", mask });
-          this.state = "idle";
+    switch (this.state) {
+      case "idle":
+        if (byte === 0x08 || byte === 0x7f) {
+          this.emit({ type: "backspace" });
+        } else if (byte === 0x20) {
+          this.emit({ type: "char", char: " " });
+        } else if (ch === "D" || ch === "d") {
+          this.savedLetter = ch;
+          this.state = "sawD";
+        } else if (ch === "M") {
+          this.state = "sawM";
+        } else if (byte >= 0x21 && byte <= 0x7e) {
+          this.emit({ type: "char", char: ch });
         }
-        return;
-      }
-      // Malformed dots message — drop it and reprocess ch normally.
-      this.state = "idle";
-    }
+        // newlines, CR, other control chars → drop
+        break;
 
-    if (ch === "d" || ch === "D") {
-      this.state = "sawD";
-      return;
-    }
-    if (ch === "\b" || ch === "\x7f") {
-      this.emit({ type: "backspace" });
-      return;
-    }
-    if (/[a-zA-Z0-9 .,?!'-]/.test(ch)) {
-      this.emitChar(ch);
-    }
-    // Everything else (newlines, control chars) is ignored.
-  }
+      case "sawD":
+        if (ch === ":") {
+          this.dotBuf = "";
+          this.state = "dots";
+        } else {
+          // standalone 'd'/'D' braille letter
+          this.emit({ type: "char", char: this.savedLetter.toLowerCase() });
+          this.state = "idle";
+          this.pushByte(byte);
+        }
+        break;
 
-  /** Flush a pending lone 'd' (call when the stream goes quiet, optional). */
-  flush() {
-    if (this.state === "sawD") {
-      this.emitChar("d");
-    }
-    this.state = "idle";
-    this.dotBits = "";
-  }
+      case "dots":
+        if (ch === "0" || ch === "1") {
+          this.dotBuf += ch;
+          if (this.dotBuf.length === 6) {
+            let mask = 0;
+            for (let i = 0; i < 6; i++) {
+              if (this.dotBuf[i] === "1") mask |= 1 << i;
+            }
+            this.emit({ type: "dots", mask });
+            this.state = "idle";
+            this.dotBuf = "";
+          }
+        } else {
+          this.state = "idle";
+          this.dotBuf = "";
+        }
+        break;
 
-  private emitChar(char: string) {
-    this.emit({ type: "char", char: char.toLowerCase() });
+      case "sawM":
+        this.state = ch === ":" ? "skipLine" : "idle";
+        if (this.state === "idle") this.pushByte(byte);
+        break;
+
+      case "skipLine":
+        if (byte === 0x0a || byte === 0x0d) this.state = "idle";
+        break;
+    }
   }
 }

@@ -61,14 +61,67 @@ export function maskToLetter(mask: DotMask): string | undefined {
   return MASK_TO_LETTER[mask];
 }
 
+/** Human/speech-friendly description of a mask's dots, e.g. "dots 1 and 2". */
+export function describeMaskDots(mask: DotMask): string {
+  const ds = maskToDots(mask);
+  if (ds.length === 0) return "no dots";
+  if (ds.length === 1) return `dot ${ds[0]}`;
+  return `dots ${ds.slice(0, -1).join(", ")} and ${ds[ds.length - 1]}`;
+}
+
 /** Human/speech-friendly description of a letter's dots, e.g. "dots 1 and 2". */
 export function describeDots(ch: string): string {
   const mask = letterToMask(ch);
   if (mask === undefined) return "";
-  const ds = maskToDots(mask);
-  if (ds.length === 1) return `dot ${ds[0]}`;
-  return `dots ${ds.slice(0, -1).join(", ")} and ${ds[ds.length - 1]}`;
+  return describeMaskDots(mask);
 }
+
+/* ------------------------------------------------------------------ */
+/* Numbers                                                              */
+/* ------------------------------------------------------------------ */
+
+/** Grade 1 number sign (⠼, dots 3-4-5-6). Precedes a run of digits. */
+export const NUMBER_SIGN: DotMask = dots(3, 4, 5, 6);
+
+/** Digits reuse the dot patterns of letters a–j (1→a … 9→i, 0→j). */
+export const DIGIT_TO_LETTER: Record<string, string> = {
+  "1": "a", "2": "b", "3": "c", "4": "d", "5": "e",
+  "6": "f", "7": "g", "8": "h", "9": "i", "0": "j",
+};
+
+export function digitToMask(d: string): DotMask {
+  return LETTER_TO_MASK[DIGIT_TO_LETTER[d]] ?? 0;
+}
+
+/** Braille cells for a number: a number sign followed by each digit. */
+export function numberToMasks(value: string): DotMask[] {
+  return [NUMBER_SIGN, ...value.split("").map(digitToMask)];
+}
+
+/* ------------------------------------------------------------------ */
+/* Punctuation                                                          */
+/* ------------------------------------------------------------------ */
+
+export interface Punctuation {
+  char: string;
+  name: string;
+  mask: DotMask;
+}
+
+export const PUNCTUATION: Punctuation[] = [
+  { char: ",", name: "comma", mask: dots(2) },
+  { char: ";", name: "semicolon", mask: dots(2, 3) },
+  { char: ":", name: "colon", mask: dots(2, 5) },
+  { char: ".", name: "period", mask: dots(2, 5, 6) },
+  { char: "!", name: "exclamation mark", mask: dots(2, 3, 5) },
+  { char: "?", name: "question mark", mask: dots(2, 3, 6) },
+  { char: "'", name: "apostrophe", mask: dots(3) },
+  { char: "-", name: "hyphen", mask: dots(3, 6) },
+];
+
+export const PUNCT_BY_NAME: Record<string, DotMask> = Object.fromEntries(
+  PUNCTUATION.map((p) => [p.name, p.mask])
+);
 
 /** Unicode braille glyph for a mask (U+2800 block uses the same bit layout). */
 export function maskToUnicode(mask: DotMask): string {

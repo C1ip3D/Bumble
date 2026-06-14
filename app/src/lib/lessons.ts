@@ -1,35 +1,69 @@
 /**
- * Course content and exercise generation for the Duolingo-style app.
+ * Course content and exercise generation, modeled on the Duolingo learning
+ * path: Sections → Units → Levels (lesson nodes). Two courses share one
+ * curriculum:
+ *  - "read":  Braille → English (recognize cells, build words/sentences)
+ *  - "write": English → Braille (type letters, numbers, and words)
  *
- * Two courses share one letter curriculum:
- *  - "read":  Braille → English (recognize cells, answer in English)
- *  - "write": English → Braille (type letters and words on the keyboard)
+ * Each unit has its own color and a rigor (1–3) that ramps difficulty as you
+ * progress. Standard lesson nodes are kept a uniform size; practice, story,
+ * and review nodes are intentionally shorter/longer (as on Duolingo).
  */
 
-import { describeDots } from "./braille";
+import {
+  describeDots,
+  describeMaskDots,
+  numberToMasks,
+  PUNCT_BY_NAME,
+  PUNCTUATION,
+  type DotMask,
+} from "./braille";
 
 export type CourseId = "read" | "write";
+
+/** Path node kinds, mirroring Duolingo's star / dumbbell / book / trophy. */
+export type NodeType = "lesson" | "practice" | "story" | "review";
+
+export type Rigor = 1 | 2 | 3;
 
 export interface Lesson {
   id: string;
   courseId: CourseId;
   title: string;
+  nodeType: NodeType;
+  rigor: Rigor;
   /** New letters introduced in this lesson. */
   letters: string[];
   /** Letters from earlier lessons mixed in for review. */
   review: string[];
-  /** Short words spellable with letters known by the end of this lesson. */
+  /** Short words to read/spell. */
   words: string[];
+  /** Number strings (e.g. "42") to drill. */
+  numbers: string[];
+  /** Punctuation names (e.g. "comma") to drill. */
+  punctuation: string[];
+  /** Short sentences for the sentence builder. */
+  sentences: string[];
 }
 
 export interface Unit {
   id: string;
   title: string;
   description: string;
-  /** Duolingo-ish accent color for the unit banner and active island. */
+  rigor: Rigor;
+  /** Distinct path color and its darker press-shade. */
   color: string;
   colorDark: string;
   lessons: Lesson[];
+}
+
+export interface Section {
+  id: string;
+  title: string;
+  /** CEFR-style level label, e.g. "A1". */
+  level: string;
+  description: string;
+  units: Unit[];
 }
 
 export interface Course {
@@ -37,102 +71,227 @@ export interface Course {
   title: string;
   shortTitle: string;
   description: string;
-  units: Unit[];
+  sections: Section[];
 }
 
 /* ------------------------------------------------------------------ */
-/* Shared curriculum                                                    */
+/* Curriculum spec                                                      */
 /* ------------------------------------------------------------------ */
 
 interface LessonSpec {
   title: string;
-  letters: string[];
-  review: string[];
-  words: string[];
+  nodeType?: NodeType;
+  letters?: string[];
+  review?: string[];
+  words?: string[];
+  numbers?: string[];
+  punctuation?: string[];
+  sentences?: string[];
 }
 
 interface UnitSpec {
   title: string;
   description: string;
+  rigor: Rigor;
   lessons: LessonSpec[];
 }
 
-/** Nature-inspired unit colors, distinct per course so switching is obvious. */
-const UNIT_PALETTES: Record<CourseId, { color: string; colorDark: string; name: string }[]> = {
-  // Reading: a walk from the forest to the sunset.
-  read: [
-    { name: "Leaf", color: "#58cc02", colorDark: "#46a302" },
-    { name: "River", color: "#10b5a5", colorDark: "#0c8f84" },
-    { name: "Wildflower", color: "#a78bfa", colorDark: "#8b5cf6" },
-    { name: "Sunset", color: "#f59e0b", colorDark: "#d97706" },
-  ],
-  // Writing: warm earth tones.
-  write: [
-    { name: "Clay", color: "#e0764f", colorDark: "#bf5b39" },
-    { name: "Moss", color: "#87a922", colorDark: "#6c8a18" },
-    { name: "Berry", color: "#c163d9", colorDark: "#a24bba" },
-    { name: "Ocean", color: "#3b82f6", colorDark: "#2563eb" },
-  ],
-};
+interface SectionSpec {
+  title: string;
+  level: string;
+  description: string;
+  units: UnitSpec[];
+}
 
-const CURRICULUM: UnitSpec[] = [
+const AZ = "abcdefghijklmnopqrstuvwxyz".split("");
+const AJ = "abcdefghij".split("");
+const KT = "klmnopqrst".split("");
+const ALL_PUNCT = PUNCTUATION.map((p) => p.name);
+
+/**
+ * Many colors for the road map — one distinct hue per unit, Duolingo-style.
+ * Cycled by global unit index, offset per course so the two paths differ.
+ */
+const UNIT_COLORS: { color: string; colorDark: string }[] = [
+  { color: "#58cc02", colorDark: "#46a302" }, // green
+  { color: "#1cb0f6", colorDark: "#1899d6" }, // blue
+  { color: "#ce82ff", colorDark: "#a568cc" }, // purple
+  { color: "#ff9600", colorDark: "#e08600" }, // orange
+  { color: "#ff4b4b", colorDark: "#ea2b2b" }, // red
+  { color: "#2bd4bd", colorDark: "#1fa392" }, // teal
+  { color: "#ff86d0", colorDark: "#e35aad" }, // pink
+  { color: "#ffc800", colorDark: "#e6a800" }, // bee gold
+  { color: "#9b6dff", colorDark: "#7a4fd6" }, // violet
+  { color: "#3b82f6", colorDark: "#2563eb" }, // indigo
+];
+
+const CURRICULUM: SectionSpec[] = [
   {
-    title: "First Letters",
-    description: "The first ten letters, a through j",
-    lessons: [
-      { title: "A, B, C", letters: ["a", "b", "c"], review: [], words: ["cab", "abc"] },
-      { title: "D, E, F", letters: ["d", "e", "f"], review: ["a", "b", "c"], words: ["bed", "fed", "face", "cafe"] },
-      { title: "G, H, I, J", letters: ["g", "h", "i", "j"], review: ["d", "e", "f"], words: ["hi", "big", "jig", "head"] },
+    title: "Braille Basics",
+    level: "A1",
+    description: "Meet the alphabet, one cell at a time",
+    units: [
+      {
+        title: "First Letters",
+        description: "a through j — the foundation of every cell",
+        rigor: 1,
+        lessons: [
+          { title: "A, B, C", letters: ["a", "b", "c"], words: ["cab", "abc"] },
+          { title: "D, E, F", letters: ["d", "e", "f"], review: ["a", "b", "c"], words: ["bed", "fed", "ace", "bead"] },
+          { title: "G, H, I, J", letters: ["g", "h", "i", "j"], review: ["d", "e", "f"], words: ["hi", "big", "jig", "bag"] },
+          { title: "Practice", nodeType: "practice", review: AJ, words: ["fig", "dab", "cage"] },
+          { title: "Unit Review", nodeType: "review", review: AJ, words: ["beach", "decade", "badge"] },
+        ],
+      },
+      {
+        title: "Next Letters",
+        description: "k through t — each adds dot 3",
+        rigor: 1,
+        lessons: [
+          { title: "K, L, M", letters: ["k", "l", "m"], review: ["a", "e", "i"], words: ["elk", "ill", "milk"] },
+          { title: "N, O, P", letters: ["n", "o", "p"], review: ["k", "l", "m"], words: ["pen", "nap", "lion"] },
+          { title: "Q, R, S, T", letters: ["q", "r", "s", "t"], review: ["n", "o", "p"], words: ["rat", "sit", "star", "trip"] },
+          { title: "Practice", nodeType: "practice", review: KT, words: ["print", "sort", "plank"] },
+          { title: "Unit Review", nodeType: "review", review: [...AJ, ...KT], words: ["planet", "kitten", "import"] },
+        ],
+      },
+      {
+        title: "Last Letters",
+        description: "u through z — each adds dot 6",
+        rigor: 2,
+        lessons: [
+          { title: "U, V, W", letters: ["u", "v", "w"], review: ["e", "k", "t"], words: ["up", "vet", "wet", "view"] },
+          { title: "X, Y, Z", letters: ["x", "y", "z"], review: ["u", "v", "w"], words: ["yes", "zoo", "wax", "lazy"] },
+          { title: "Practice", nodeType: "practice", review: AZ, words: ["quiz", "vowel", "exit"] },
+          { title: "Story: Buzzy's Day", nodeType: "story", words: ["bee", "sun", "fly"], sentences: ["the bee can fly", "buzzy likes the sun"] },
+          { title: "Unit Review", nodeType: "review", review: AZ, words: ["zigzag", "fizzy", "oxygen"] },
+        ],
+      },
     ],
   },
   {
-    title: "Building Up",
-    description: "Letters k through t — each adds dot 3",
-    lessons: [
-      { title: "K, L, M", letters: ["k", "l", "m"], review: ["a", "b", "c", "h", "i"], words: ["milk", "lamb", "calm"] },
-      { title: "N, O, P", letters: ["n", "o", "p"], review: ["k", "l", "m"], words: ["pen", "nap", "pond", "lamp"] },
-      { title: "Q, R, S, T", letters: ["q", "r", "s", "t"], review: ["n", "o", "p"], words: ["rat", "stop", "rest", "sport"] },
+    title: "Words & Numbers",
+    level: "A2",
+    description: "Everyday words, digits, and punctuation",
+    units: [
+      {
+        title: "Short Words",
+        description: "Read and spell things around you",
+        rigor: 2,
+        lessons: [
+          { title: "Animals", review: AZ, words: ["cat", "dog", "fish", "bird"] },
+          { title: "Food", review: AZ, words: ["cake", "milk", "rice", "soup"] },
+          { title: "Practice", nodeType: "practice", review: AZ, words: ["home", "tree", "book", "door"] },
+          { title: "Unit Review", nodeType: "review", review: AZ, words: ["garden", "yellow", "summer"] },
+        ],
+      },
+      {
+        title: "Numbers",
+        description: "Digits 0–9 with the number sign",
+        rigor: 2,
+        lessons: [
+          { title: "1, 2, 3", numbers: ["1", "2", "3"] },
+          { title: "4, 5, 6", numbers: ["4", "5", "6"] },
+          { title: "7, 8, 9, 0", numbers: ["7", "8", "9", "0"] },
+          { title: "Practice", nodeType: "practice", numbers: ["12", "7", "30", "9", "45"] },
+          { title: "Unit Review", nodeType: "review", numbers: ["100", "26", "8", "53", "2024"] },
+        ],
+      },
+      {
+        title: "Punctuation",
+        description: "Commas, periods, and the marks between words",
+        rigor: 2,
+        lessons: [
+          { title: "Comma & Period", punctuation: ["comma", "period"] },
+          { title: "Question & Exclaim", punctuation: ["question mark", "exclamation mark"] },
+          { title: "More Marks", punctuation: ["colon", "semicolon", "apostrophe", "hyphen"] },
+          { title: "Unit Review", nodeType: "review", punctuation: ALL_PUNCT },
+        ],
+      },
     ],
   },
   {
-    title: "Finishing the Alphabet",
-    description: "Letters u through z — each adds dot 6",
-    lessons: [
-      { title: "U, V, W", letters: ["u", "v", "w"], review: ["e", "k", "t"], words: ["wet", "vow", "value"] },
-      { title: "X, Y, Z", letters: ["x", "y", "z"], review: ["u", "v", "w"], words: ["yes", "zoo", "wax", "lazy"] },
-    ],
-  },
-  {
-    title: "Words & Sentences",
-    description: "Put it all together with everyday words",
-    lessons: [
-      { title: "Everyday Words", letters: [], review: "abcdefghijklmnopqrstuvwxyz".split(""), words: ["hello", "world", "thank", "you", "good", "day"] },
-      { title: "Challenge Round", letters: [], review: "abcdefghijklmnopqrstuvwxyz".split(""), words: ["braille", "learn", "friend", "speak", "touch"] },
+    title: "Reading & Writing",
+    level: "B1",
+    description: "Whole phrases, stories, and mastery",
+    units: [
+      {
+        title: "Everyday Phrases",
+        description: "Build short sentences from a word bank",
+        rigor: 3,
+        lessons: [
+          { title: "Greetings", review: AZ, words: ["hi", "hello", "bye"], sentences: ["hi there", "good day"] },
+          { title: "Simple Sentences", review: AZ, sentences: ["i see a cat", "the dog is big", "we like to read"] },
+          { title: "Story: At the Park", nodeType: "story", sentences: ["the park is fun", "a kid runs fast", "birds sing in the tree"] },
+          { title: "Unit Review", nodeType: "review", review: AZ, sentences: ["braille is fun to learn", "read with your fingers"] },
+        ],
+      },
+      {
+        title: "Mastery",
+        description: "Letters, numbers, and sentences together",
+        rigor: 3,
+        lessons: [
+          { title: "Mixed Review", review: AZ, words: ["braille", "learn", "friend"], numbers: ["7", "42"] },
+          { title: "Challenge", review: AZ, sentences: ["practice every single day", "you can read anything now"] },
+          { title: "Legendary", nodeType: "review", review: AZ, sentences: ["congratulations on finishing", "keep buzzing along"] },
+        ],
+      },
     ],
   },
 ];
 
+/* ------------------------------------------------------------------ */
+/* Build courses from the spec                                          */
+/* ------------------------------------------------------------------ */
+
+function resolveLesson(spec: LessonSpec, courseId: CourseId, unitRigor: Rigor, lessonNum: number): Lesson {
+  return {
+    id: `${courseId}-l${lessonNum}`,
+    courseId,
+    title: spec.title,
+    nodeType: spec.nodeType ?? "lesson",
+    rigor: unitRigor,
+    letters: spec.letters ?? [],
+    review: spec.review ?? [],
+    words: spec.words ?? [],
+    numbers: spec.numbers ?? [],
+    punctuation: spec.punctuation ?? [],
+    sentences: spec.sentences ?? [],
+  };
+}
+
 function makeCourse(id: CourseId, title: string, shortTitle: string, description: string): Course {
   let lessonNum = 0;
+  let unitIdx = 0;
+  // Offset the color cycle per course so the two paths look distinct.
+  const colorOffset = id === "write" ? 4 : 0;
   return {
     id,
     title,
     shortTitle,
     description,
-    units: CURRICULUM.map((u, ui) => {
-      const palette = UNIT_PALETTES[id][ui % UNIT_PALETTES[id].length];
-      return {
-        id: `${id}-unit-${ui + 1}`,
-        title: u.title,
-        description: u.description,
-        color: palette.color,
-        colorDark: palette.colorDark,
-        lessons: u.lessons.map((l) => {
-          lessonNum += 1;
-          return { ...l, id: `${id}-l${lessonNum}`, courseId: id };
-        }),
-      };
-    }),
+    sections: CURRICULUM.map((s, si) => ({
+      id: `${id}-s${si + 1}`,
+      title: s.title,
+      level: s.level,
+      description: s.description,
+      units: s.units.map((u) => {
+        const palette = UNIT_COLORS[(unitIdx + colorOffset) % UNIT_COLORS.length];
+        unitIdx += 1;
+        return {
+          id: `${id}-u${unitIdx}`,
+          title: u.title,
+          description: u.description,
+          rigor: u.rigor,
+          color: palette.color,
+          colorDark: palette.colorDark,
+          lessons: u.lessons.map((l) => {
+            lessonNum += 1;
+            return resolveLesson(l, id, u.rigor, lessonNum);
+          }),
+        };
+      }),
+    })),
   };
 }
 
@@ -141,13 +300,13 @@ export const COURSES: Course[] = [
     "read",
     "Braille → English",
     "Read braille",
-    "Recognize braille cells by sight and sound, and read whole words."
+    "Recognize cells, read words and sentences, and decode numbers."
   ),
   makeCourse(
     "write",
     "English → Braille",
     "Write braille",
-    "Type letters and words in braille on your BrailleKeys keyboard."
+    "Type letters, numbers, and whole words on your Bumble keyboard."
   ),
 ];
 
@@ -155,20 +314,30 @@ export function getCourse(id: CourseId): Course {
   return COURSES.find((c) => c.id === id)!;
 }
 
+export function courseUnits(courseId: CourseId): Unit[] {
+  return getCourse(courseId).sections.flatMap((s) => s.units);
+}
+
 export function courseLessons(courseId: CourseId): Lesson[] {
-  return getCourse(courseId).units.flatMap((u) => u.lessons);
+  return courseUnits(courseId).flatMap((u) => u.lessons);
+}
+
+function allUnits(): Unit[] {
+  return COURSES.flatMap((c) => c.sections).flatMap((s) => s.units);
 }
 
 export function getLesson(id: string): Lesson | undefined {
-  return COURSES.flatMap((c) => c.units)
+  return allUnits()
     .flatMap((u) => u.lessons)
     .find((l) => l.id === id);
 }
 
 export function getUnitForLesson(id: string): Unit | undefined {
-  return COURSES.flatMap((c) => c.units).find((u) =>
-    u.lessons.some((l) => l.id === id)
-  );
+  return allUnits().find((u) => u.lessons.some((l) => l.id === id));
+}
+
+export function getUnit(id: string): Unit | undefined {
+  return allUnits().find((u) => u.id === id);
 }
 
 export function getNextLesson(id: string): Lesson | undefined {
@@ -185,10 +354,15 @@ export function getNextLesson(id: string): Lesson | undefined {
 
 export type Exercise =
   | { kind: "learn"; letter: string } // intro card
-  | { kind: "read"; letter: string; choices: string[] } // shown a cell, pick the letter
+  | { kind: "read"; letter: string; choices: string[] } // see a cell, pick the letter
   | { kind: "listen"; letter: string; choices: string[] } // hear dots, pick the letter
-  | { kind: "wordRead"; word: string; choices: string[] } // shown a braille word, pick the English word
-  | { kind: "type"; letter: string } // prompted a letter, press its dots
+  | { kind: "wordRead"; word: string; choices: string[] } // read a braille word, pick it
+  | { kind: "wordBuild"; word: string; bank: string[] } // build an English word from letter tiles
+  | { kind: "sentenceBuild"; sentence: string; bank: string[] } // order a sentence from a word bank
+  | { kind: "match"; pairs: string[] } // match braille cells to letters
+  | { kind: "symbolRead"; label: string; spoken: string; masks: DotMask[]; choices: string[] } // numbers & punctuation
+  | { kind: "type"; letter: string } // press a letter's dots
+  | { kind: "numberType"; value: string } // press a digit's dots
   | { kind: "word"; word: string }; // spell a word letter by letter
 
 function shuffle<T>(arr: T[]): T[] {
@@ -200,56 +374,228 @@ function shuffle<T>(arr: T[]): T[] {
   return a;
 }
 
-function pickChoices(answer: string, pool: string[], count = 4): string[] {
-  const distractors = shuffle([...new Set(pool)].filter((c) => c !== answer)).slice(0, count - 1);
+function uniq<T>(arr: T[]): T[] {
+  return [...new Set(arr)];
+}
+
+function pickChoices(answer: string, pool: string[], count: number): string[] {
+  const distractors = shuffle(uniq(pool).filter((c) => c !== answer)).slice(0, count - 1);
   return shuffle([answer, ...distractors]);
 }
 
-const FULL_ALPHABET = "abcdefghijklmnopqrstuvwxyz".split("");
-const ALL_WORDS = [...new Set(CURRICULUM.flatMap((u) => u.lessons).flatMap((l) => l.words))];
+const FULL_ALPHABET = AZ;
+const ALL_WORDS = uniq(
+  CURRICULUM.flatMap((s) => s.units)
+    .flatMap((u) => u.lessons)
+    .flatMap((l) => l.words ?? [])
+);
 
-/** Build the exercise sequence for a lesson, shaped by its course. */
+/** Uniform standard-lesson size; other node types are shorter/longer. */
+function targetSize(nodeType: NodeType): number {
+  switch (nodeType) {
+    case "lesson":
+      return 12;
+    case "practice":
+      return 10;
+    case "story":
+      return 8;
+    case "review":
+      return 14;
+  }
+}
+
+/* ----- per-token exercise generators ----- */
+
+function letterPractice(letter: string, pool: string[], rigor: Rigor, isRead: boolean): Exercise {
+  if (!isRead) return { kind: "type", letter };
+  return Math.random() < 0.5
+    ? { kind: "read", letter, choices: pickChoices(letter, pool, 4) }
+    : { kind: "listen", letter, choices: pickChoices(letter, pool, 4) };
+}
+
+function letterBank(word: string, rigor: Rigor): string[] {
+  const needed = uniq(word.split(""));
+  const extras = shuffle(FULL_ALPHABET.filter((l) => !needed.includes(l))).slice(0, rigor);
+  return shuffle([...needed, ...extras]);
+}
+
+function wordExercise(word: string, rigor: Rigor, isRead: boolean): Exercise {
+  if (!isRead) return { kind: "word", word };
+  if (rigor >= 2 && word.length <= 5 && Math.random() < 0.45) {
+    return { kind: "wordBuild", word, bank: letterBank(word, rigor) };
+  }
+  return { kind: "wordRead", word, choices: pickChoices(word, ALL_WORDS, 4) };
+}
+
+function wordBank(sentence: string, rigor: Rigor): string[] {
+  const words = sentence.split(" ");
+  const pool = uniq(ALL_WORDS.concat("the", "is", "a", "and", "you", "to", "we", "it"));
+  const extras = shuffle(pool.filter((w) => !words.includes(w))).slice(0, rigor);
+  return shuffle([...words, ...extras]);
+}
+
+function numberChoices(value: string): string[] {
+  const set = new Set<string>([value]);
+  let guard = 0;
+  while (set.size < 4 && guard++ < 50) {
+    const delta = Math.floor(Math.random() * 9) - 4;
+    const n = String(Math.max(0, Number(value) + delta));
+    set.add(n);
+  }
+  // Ensure four options even for tiny numbers.
+  let pad = 1;
+  while (set.size < 4) set.add(String(Number(value) + pad++ + 10));
+  return shuffle([...set]);
+}
+
+function numberExercise(value: string, isRead: boolean): Exercise {
+  if (!isRead) return { kind: "numberType", value };
+  return {
+    kind: "symbolRead",
+    label: value,
+    spoken: `the number ${value}`,
+    masks: numberToMasks(value),
+    choices: numberChoices(value),
+  };
+}
+
+function punctExercise(name: string): Exercise {
+  const mask = PUNCT_BY_NAME[name];
+  const choices = pickChoices(name, ALL_PUNCT, 4);
+  return { kind: "symbolRead", label: name, spoken: `a ${name}`, masks: [mask], choices };
+}
+
+function matchExercise(pool: string[]): Exercise {
+  return { kind: "match", pairs: shuffle(uniq(pool)).slice(0, 4) };
+}
+
+function sentenceExercise(sentence: string, rigor: Rigor): Exercise {
+  return { kind: "sentenceBuild", sentence, bank: wordBank(sentence, rigor) };
+}
+
+/* ----- assemble a lesson ----- */
+
+/** Build the exercise sequence for a lesson, shaped by course, kind, and rigor. */
 export function buildExercises(lesson: Lesson): Exercise[] {
-  const known = [...lesson.letters, ...lesson.review];
-  const pool = known.length >= 4 ? known : FULL_ALPHABET;
-  const exercises: Exercise[] = [];
   const isRead = lesson.courseId === "read";
+  const rigor = lesson.rigor;
+  const size = targetSize(lesson.nodeType);
+  const ex: Exercise[] = [];
 
-  // Introduce each new letter, then immediately practice it.
-  for (const letter of lesson.letters) {
-    exercises.push({ kind: "learn", letter });
-    if (isRead) {
-      exercises.push({ kind: "read", letter, choices: pickChoices(letter, pool) });
-      exercises.push({ kind: "listen", letter, choices: pickChoices(letter, pool) });
-    } else {
-      exercises.push({ kind: "type", letter });
+  // --- Numbers lesson ---
+  if (lesson.numbers.length) {
+    for (const value of lesson.numbers) ex.push(numberExercise(value, isRead));
+    const pool = lesson.numbers;
+    while (ex.length < size) ex.push(numberExercise(pool[Math.floor(Math.random() * pool.length)], isRead));
+    return ex.slice(0, size);
+  }
+
+  // --- Punctuation lesson (reading-oriented; always shown as cells) ---
+  if (lesson.punctuation.length) {
+    for (const name of lesson.punctuation) ex.push(punctExercise(name));
+    while (ex.length < size) ex.push(punctExercise(lesson.punctuation[Math.floor(Math.random() * lesson.punctuation.length)]));
+    return ex.slice(0, size);
+  }
+
+  const known = uniq([...lesson.letters, ...lesson.review]);
+  const pool = known.length >= 4 ? known : FULL_ALPHABET;
+
+  // --- Intro new letters (standard lessons only) ---
+  if (lesson.nodeType === "lesson") {
+    for (const letter of lesson.letters) {
+      ex.push({ kind: "learn", letter });
+      ex.push(letterPractice(letter, pool, rigor, isRead));
     }
   }
 
-  // Mixed review of new + old letters.
-  const reviewLetters = shuffle(known).slice(0, isRead ? 4 : 3);
-  for (const letter of reviewLetters) {
-    if (isRead) {
-      exercises.push(
-        Math.random() < 0.5
-          ? { kind: "read", letter, choices: pickChoices(letter, pool) }
-          : { kind: "listen", letter, choices: pickChoices(letter, pool) }
-      );
-    } else {
-      exercises.push({ kind: "type", letter });
-    }
+  // --- A matching round for variety (rigor 2+) ---
+  if (rigor >= 2 && known.length >= 4 && lesson.nodeType !== "story") {
+    ex.push(matchExercise(known));
   }
 
-  // Finish with words.
-  for (const word of shuffle(lesson.words).slice(0, 2)) {
-    exercises.push(
-      isRead
-        ? { kind: "wordRead", word, choices: pickChoices(word, ALL_WORDS) }
-        : { kind: "word", word }
-    );
+  // --- Mixed letter review ---
+  const reviewCount = lesson.nodeType === "story" ? 1 : isRead ? 3 : 3;
+  for (const letter of shuffle(known).slice(0, reviewCount)) {
+    ex.push(letterPractice(letter, pool, rigor, isRead));
   }
 
-  return exercises;
+  // --- Words ---
+  for (const word of shuffle(lesson.words).slice(0, 3)) {
+    ex.push(wordExercise(word, rigor, isRead));
+  }
+
+  // --- Sentences (sentence builder) ---
+  for (const sentence of lesson.sentences) {
+    ex.push(sentenceExercise(sentence, rigor));
+  }
+
+  // --- Pad to a uniform size with mixed practice ---
+  const padders: (() => Exercise)[] = [
+    () => letterPractice(pool[Math.floor(Math.random() * pool.length)], pool, rigor, isRead),
+  ];
+  if (lesson.words.length) {
+    padders.push(() => wordExercise(lesson.words[Math.floor(Math.random() * lesson.words.length)], rigor, isRead));
+  }
+  while (ex.length < size) {
+    const make = padders[Math.floor(Math.random() * padders.length)];
+    ex.push(make());
+  }
+
+  return ex.slice(0, Math.max(size, lesson.sentences.length + 2));
+}
+
+/**
+ * A long, shuffled stream of quick single-tap questions for the 45-second
+ * Rapid Review game — drawn from everything a unit teaches.
+ */
+export function buildRapidQuestions(unit: Unit, count = 60): Exercise[] {
+  const letters = uniq(unit.lessons.flatMap((l) => [...l.letters, ...l.review]));
+  const words = uniq(unit.lessons.flatMap((l) => l.words));
+  const numbers = uniq(unit.lessons.flatMap((l) => l.numbers));
+  const puncts = uniq(unit.lessons.flatMap((l) => l.punctuation));
+  const letterPool = letters.length >= 4 ? letters : FULL_ALPHABET;
+
+  const makers: (() => Exercise)[] = [];
+  if (letters.length) {
+    makers.push(() => {
+      const letter = letterPool[Math.floor(Math.random() * letterPool.length)];
+      return Math.random() < 0.5
+        ? { kind: "read", letter, choices: pickChoices(letter, letterPool, 4) }
+        : { kind: "listen", letter, choices: pickChoices(letter, letterPool, 4) };
+    });
+  }
+  if (words.length) {
+    makers.push(() => {
+      const word = words[Math.floor(Math.random() * words.length)];
+      return { kind: "wordRead", word, choices: pickChoices(word, ALL_WORDS, 4) };
+    });
+  }
+  if (numbers.length) {
+    makers.push(() => numberExercise(numbers[Math.floor(Math.random() * numbers.length)], true));
+  }
+  if (puncts.length) {
+    makers.push(() => punctExercise(puncts[Math.floor(Math.random() * puncts.length)]));
+  }
+  if (!makers.length) {
+    makers.push(() => {
+      const letter = FULL_ALPHABET[Math.floor(Math.random() * 26)];
+      return { kind: "read", letter, choices: pickChoices(letter, FULL_ALPHABET, 4) };
+    });
+  }
+
+  const out: Exercise[] = [];
+  for (let i = 0; i < count; i++) out.push(makers[i % makers.length]());
+  return shuffle(out);
+}
+
+/**
+ * Which keyboard dots are assigned to answer choices, in order.
+ * Choice 1 → dot 1, choice 2 → dot 2, choice 3 → dot 4, choice 4 → dot 5.
+ */
+export const CHOICE_DOTS = [1, 2, 4, 5];
+
+function choiceNarration(choices: string[], pronounce: (c: string) => string = (c) => c): string {
+  return choices.map((c, i) => `dot ${CHOICE_DOTS[i]} for ${pronounce(c)}`).join(", ");
 }
 
 /** Spoken prompt for an exercise, used for the auditory UI. */
@@ -258,13 +604,27 @@ export function exercisePrompt(ex: Exercise): string {
     case "learn":
       return `New letter: ${ex.letter.toUpperCase()}. In braille, ${ex.letter.toUpperCase()} is ${describeDots(ex.letter)}.`;
     case "read":
-      return "Which letter is shown in braille? Choose an answer.";
+      return `The cell shows ${describeDots(ex.letter)}. Which letter is it? Press ${choiceNarration(ex.choices, (c) => c.toUpperCase())}.`;
     case "listen":
-      return `Which letter is ${describeDots(ex.letter)}?`;
-    case "wordRead":
-      return "Read the braille word, then choose what it says.";
+      return `Which letter is ${describeDots(ex.letter)}? Press ${choiceNarration(ex.choices, (c) => c.toUpperCase())}.`;
+    case "wordRead": {
+      const cells = ex.word.split("").map((ch) => describeDots(ch)).join(", then ");
+      return `Decode this word: ${cells}. What word is it? Press ${choiceNarration(ex.choices)}.`;
+    }
+    case "wordBuild":
+      return "Read the braille word, then build it from the letter tiles.";
+    case "sentenceBuild":
+      return "Read the braille sentence, then tap the words in order.";
+    case "match":
+      return "Match each braille cell to its letter.";
+    case "symbolRead": {
+      const allCells = ex.masks.map((m) => describeMaskDots(m)).join(", then ");
+      return `What is shown in braille? ${allCells}. Press ${choiceNarration(ex.choices)}.`;
+    }
     case "type":
-      return `Type the letter ${ex.letter.toUpperCase()} on your braille keyboard.`;
+      return `Type the letter ${ex.letter.toUpperCase()} on your BumbleBoard.`;
+    case "numberType":
+      return `Type the number ${ex.value}. Numbers use the same dots as the letters A through J.`;
     case "word":
       return `Spell the word: ${ex.word}. ${ex.word.toUpperCase().split("").join(", ")}.`;
   }

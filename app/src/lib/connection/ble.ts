@@ -1,16 +1,17 @@
 import { BrailleStreamParser } from "./parser";
 import type { BrailleInput, Transport } from "./types";
 
-/** Nordic UART Service — the de-facto standard for ESP32 BLE serial. */
+/** Nordic UART Service — standard BLE serial for ESP32. */
 const NUS_SERVICE = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
-const NUS_TX = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"; // device -> browser (notify)
+const NUS_RX = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"; // browser → device (write)
+const NUS_TX = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"; // device → browser (notify)
 
 export class BleTransport implements Transport {
   readonly kind = "ble" as const;
   private device: BluetoothDevice | null = null;
-  private characteristic: BluetoothRemoteGATTCharacteristic | null = null;
+  private txChar: BluetoothRemoteGATTCharacteristic | null = null;
+  private rxChar: BluetoothRemoteGATTCharacteristic | null = null;
   private parser: BrailleStreamParser | null = null;
-  private flushTimer: ReturnType<typeof setTimeout> | null = null;
 
   static isSupported(): boolean {
     return typeof navigator !== "undefined" && "bluetooth" in navigator;
@@ -27,31 +28,27 @@ export class BleTransport implements Transport {
 
     const server = await this.device.gatt!.connect();
     const service = await server.getPrimaryService(NUS_SERVICE);
-    this.characteristic = await service.getCharacteristic(NUS_TX);
+    this.txChar = await service.getCharacteristic(NUS_TX);
+    this.rxChar = await service.getCharacteristic(NUS_RX);
 
-    this.characteristic.addEventListener("characteristicvaluechanged", (event) => {
+    this.txChar.addEventListener("characteristicvaluechanged", (event) => {
       const value = (event.target as BluetoothRemoteGATTCharacteristic).value;
       if (!value || !this.parser) return;
       this.parser.pushBytes(new Uint8Array(value.buffer));
-      this.scheduleFlush();
     });
-    await this.characteristic.startNotifications();
+    await this.txChar.startNotifications();
   }
 
-  private scheduleFlush() {
-    if (this.flushTimer) clearTimeout(this.flushTimer);
-    this.flushTimer = setTimeout(() => this.parser?.flush(), 80);
+  sendCommand(cmd: number) {
+    if (!this.rxChar) return;
+    this.rxChar.writeValueWithoutResponse(new Uint8Array([cmd])).catch(() => {});
   }
 
   async disconnect() {
-    if (this.flushTimer) clearTimeout(this.flushTimer);
-    try {
-      await this.characteristic?.stopNotifications();
-    } catch {
-      // already gone
-    }
+    try { await this.txChar?.stopNotifications(); } catch { /* already gone */ }
     this.device?.gatt?.disconnect();
     this.device = null;
-    this.characteristic = null;
+    this.txChar = null;
+    this.rxChar = null;
   }
 }

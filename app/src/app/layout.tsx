@@ -17,9 +17,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "BrailleKeys — Learn braille, one dot at a time",
+  title: "Bumble — Learn braille, one dot at a time",
   description:
-    "A Duolingo-style course for learning braille with a connected braille keyboard, built for blind and sighted learners alike.",
+    "A Duolingo-style course for learning braille with the BumbleBoard, built for blind and sighted learners alike.",
 };
 
 export default function RootLayout({

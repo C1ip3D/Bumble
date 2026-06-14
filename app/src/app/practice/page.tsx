@@ -55,8 +55,8 @@ export default function PracticePage() {
       <h1 className="mb-2 text-3xl font-bold tracking-tight">Free practice</h1>
       <p className="mb-6 text-muted-foreground">
         {status === "connected"
-          ? "Your braille keyboard is connected. Type away — every letter is spoken aloud."
-          : "Connect your braille keyboard (top right) to practice typing, or explore braille below."}
+          ? "Your BumbleBoard is connected. Type away — every letter is spoken aloud."
+          : "Connect your BumbleBoard (top right) to practice typing, or explore braille below."}
       </p>
 
       <Tabs defaultValue="write">
@@ -70,7 +70,7 @@ export default function PracticePage() {
             <CardHeader>
               <CardTitle>Live translation</CardTitle>
               <CardDescription>
-                Letters you type on the braille keyboard appear here and are read
+                Letters you type on the BumbleBoard appear here and are read
                 aloud as you go.
               </CardDescription>
             </CardHeader>

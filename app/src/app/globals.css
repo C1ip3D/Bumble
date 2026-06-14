@@ -47,48 +47,46 @@
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
 
-  /* Duolingo-inspired palette */
-  --color-duo-green: #58cc02;
-  --color-duo-green-dark: #46a302;
-  --color-duo-green-light: #d7ffb8;
-  --color-duo-gold: #ffc800;
-  --color-duo-gold-dark: #e6a800;
-  --color-duo-blue: #1cb0f6;
-  --color-duo-blue-dark: #1899d6;
-  --color-duo-purple: #ce82ff;
-  --color-duo-purple-dark: #a560e8;
-  --color-duo-orange: #ff9600;
-  --color-duo-orange-dark: #e08600;
-  --color-duo-red: #ff4b4b;
-  --color-duo-gray: #e5e5e5;
-  --color-duo-gray-dark: #afafaf;
-  --color-duo-text: #4b4b4b;
+  /* Bumble palette — yellow & black bee theme */
+  --color-bee: #ffc800;
+  --color-bee-dark: #d9a400;
+  --color-bee-light: #fff1c2;
+  --color-gold: #ffd60a;
+  --color-gold-dark: #e6b800;
+  --color-ink: #1c1917;
+  --color-ink-dark: #000000;
+  --color-honey: #f59e0b;
+  --color-honey-dark: #d97706;
+  --color-red: #ff4b4b;
+  --color-bee-gray: #e5e5e5;
+  --color-bee-gray-dark: #afafaf;
+  --color-bee-text: #1c1917;
 }
 
 :root {
-  --background: #f6faef;
-  --foreground: #44503a;
+  --background: #fffdf7;
+  --foreground: #1c1917;
   --card: #ffffff;
-  --card-foreground: #44503a;
+  --card-foreground: #1c1917;
   --popover: #ffffff;
-  --popover-foreground: #44503a;
-  --primary: #58cc02;
-  --primary-foreground: #ffffff;
-  --secondary: #edf4e0;
-  --secondary-foreground: #44503a;
-  --muted: #edf4e0;
-  --muted-foreground: #8a997c;
-  --accent: #e6f7d4;
-  --accent-foreground: #46a302;
+  --popover-foreground: #1c1917;
+  --primary: #ffc800;
+  --primary-foreground: #1c1917;
+  --secondary: #fff4cc;
+  --secondary-foreground: #1c1917;
+  --muted: #f5f1e6;
+  --muted-foreground: #78716c;
+  --accent: #ffe999;
+  --accent-foreground: #614b00;
   --destructive: #e25c4a;
-  --border: #dfe8d0;
-  --input: #dfe8d0;
-  --ring: #a8d878;
-  --chart-1: #58cc02;
-  --chart-2: #1cb0f6;
-  --chart-3: #ffc800;
-  --chart-4: #ce82ff;
-  --chart-5: #ff9600;
+  --border: #ece5d3;
+  --input: #ece5d3;
+  --ring: #ffc800;
+  --chart-1: #ffc800;
+  --chart-2: #1c1917;
+  --chart-3: #f59e0b;
+  --chart-4: #ffd60a;
+  --chart-5: #d97706;
   --radius: 1rem;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
@@ -101,29 +99,29 @@
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: #58cc02;
-  --primary-foreground: #ffffff;
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
+  --background: #161310;
+  --foreground: #fafaf9;
+  --card: #1f1b16;
+  --card-foreground: #fafaf9;
+  --popover: #1f1b16;
+  --popover-foreground: #fafaf9;
+  --primary: #ffc800;
+  --primary-foreground: #1c1917;
+  --secondary: #2a251d;
+  --secondary-foreground: #fafaf9;
+  --muted: #2a251d;
+  --muted-foreground: #b8af9e;
+  --accent: #2a251d;
+  --accent-foreground: #ffd60a;
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --ring: #ffc800;
+  --chart-1: #ffc800;
+  --chart-2: #f59e0b;
+  --chart-3: #ffd60a;
+  --chart-4: #d97706;
+  --chart-5: #a16207;
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.488 0.243 264.376);
@@ -164,5 +162,68 @@
   @keyframes bounce-slow {
     0%, 100% { transform: translateY(0); }
     50% { transform: translateY(-6px); }
+  }
+
+  /* Side-doodle drifting animations */
+  .doodle-float {
+    animation: doodle-float 4s ease-in-out infinite;
+  }
+  @keyframes doodle-float {
+    0%, 100% { transform: translateY(0) rotate(-4deg); }
+    50% { transform: translateY(-10px) rotate(4deg); }
+  }
+
+  .doodle-sway {
+    animation: doodle-sway 5s ease-in-out infinite;
+    transform-origin: bottom center;
+  }
+  @keyframes doodle-sway {
+    0%, 100% { transform: rotate(-7deg); }
+    50% { transform: rotate(7deg); }
+  }
+
+  .doodle-spin-slow {
+    animation: doodle-spin-slow 9s linear infinite;
+  }
+  @keyframes doodle-spin-slow {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  /* Butterfly / bee wing flap */
+  .wing-flap {
+    animation: wing-flap 0.4s ease-in-out infinite;
+  }
+  .wing-flap-rev {
+    animation: wing-flap 0.4s ease-in-out infinite;
+    animation-direction: alternate-reverse;
+  }
+  @keyframes wing-flap {
+    0%, 100% { transform: scaleX(1) rotate(0deg); }
+    50% { transform: scaleX(0.55) rotate(-4deg); }
+  }
+
+  /* Bee orbiting the hive */
+  .orbit {
+    animation: orbit 6s linear infinite;
+  }
+  @keyframes orbit {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  /* Dashes flowing along the lesson trail */
+  .trail-flow {
+    animation: trail-flow 1.4s linear infinite;
+  }
+  @keyframes trail-flow {
+    to { stroke-dashoffset: -28; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bounce-slow, .doodle-float, .doodle-sway, .doodle-spin-slow,
+    .wing-flap, .wing-flap-rev, .orbit, .trail-flow {
+      animation: none;
+    }
   }
 }

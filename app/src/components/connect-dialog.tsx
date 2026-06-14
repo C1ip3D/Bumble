@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { Bluetooth, Cable, Keyboard, Unplug } from "lucide-react";
+import { Bluetooth, Cable, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -20,7 +20,6 @@ import type { TransportKind } from "@/lib/connection/types";
 const LABELS: Record<TransportKind, string> = {
   ble: "Bluetooth",
   serial: "USB",
-  keyboard: "Keyboard",
 };
 
 export function ConnectDialog() {
@@ -32,10 +31,7 @@ export function ConnectDialog() {
     try {
       await connect(kind);
       setOpen(false);
-      const msg =
-        kind === "keyboard"
-          ? "Keyboard mode on. Use F, D, S and J, K, L as the six braille dots. Hold keys together, release to type."
-          : `${LABELS[kind]} connected. Your braille keyboard is ready.`;
+      const msg = `${LABELS[kind]} connected. Your BumbleBoard is ready.`;
       toast.success(msg);
       speak(msg);
     } catch (err) {
@@ -56,13 +52,13 @@ export function ConnectDialog() {
 
   if (status === "connected" && transportKind) {
     return (
-      <div className="flex items-center gap-2">
-        <Badge variant="outline" className="border-green-600 text-green-700 dark:text-green-400">
-          <span className="mr-1 inline-block size-2 rounded-full bg-green-500" aria-hidden />
+      <div className="flex items-center gap-4">
+        <Badge variant="outline" className="border-green-600 text-green-700 dark:text-green-400 text-xl py-2 px-4 rounded-xl">
+          <span className="mr-3 inline-block size-4 rounded-full bg-green-500" aria-hidden />
           {LABELS[transportKind]} connected
         </Badge>
-        <Button variant="ghost" size="sm" onClick={handleDisconnect} aria-label="Disconnect braille keyboard">
-          <Unplug aria-hidden />
+        <Button variant="ghost" className="size-16" onClick={handleDisconnect} aria-label="Disconnect BumbleBoard">
+          <Unplug className="size-8" aria-hidden />
         </Button>
       </div>
     );
@@ -71,37 +67,36 @@ export function ConnectDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" disabled={status === "connecting"} aria-label="Connect braille keyboard">
-          <Bluetooth aria-hidden />
+        <Button variant="outline" className="text-2xl py-8 px-6 rounded-2xl" disabled={status === "connecting"} aria-label="Connect BumbleBoard">
+          <Bluetooth className="size-8 mr-2" aria-hidden />
           {status === "connecting" ? (
             "Connecting…"
           ) : (
             <>
               <span className="sm:hidden">Connect</span>
-              <span className="hidden sm:inline">Connect keyboard</span>
+              <span className="hidden sm:inline">Connect BumbleBoard</span>
             </>
           )}
         </Button>
       </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Connect your braille keyboard</DialogTitle>
-          <DialogDescription>
-            Connect the BrailleKeys device over Bluetooth or USB, or practice with
-            your computer keyboard.
+      <DialogContent className="sm:max-w-2xl p-8 gap-8">
+        <DialogHeader className="gap-4">
+          <DialogTitle className="text-3xl font-extrabold">Connect your BumbleBoard</DialogTitle>
+          <DialogDescription className="text-xl">
+            Connect the Bumble device over Bluetooth or USB.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3">
           <Button
             size="lg"
-            className="h-16 justify-start text-base"
+            className="h-auto min-h-20 py-4 justify-start text-lg whitespace-normal text-left"
             onClick={() => handleConnect("ble")}
             disabled={!bleSupported}
           >
-            <Bluetooth className="size-6" aria-hidden />
-            <span className="flex flex-col items-start">
-              Bluetooth (BLE)
-              <span className="text-xs font-normal opacity-80">
+            <Bluetooth className="size-8 mr-4 shrink-0" aria-hidden />
+            <span className="flex flex-col items-start gap-1">
+              <span>Bluetooth (BLE)</span>
+              <span className="text-sm font-semibold opacity-80 normal-case tracking-normal">
                 {bleSupported ? "Pair wirelessly with the ESP32" : "Not supported in this browser — use Chrome"}
               </span>
             </span>
@@ -109,32 +104,19 @@ export function ConnectDialog() {
           <Button
             size="lg"
             variant="secondary"
-            className="h-16 justify-start text-base"
+            className="h-auto min-h-20 py-4 justify-start text-lg whitespace-normal text-left"
             onClick={() => handleConnect("serial")}
             disabled={!serialSupported}
           >
-            <Cable className="size-6" aria-hidden />
-            <span className="flex flex-col items-start">
-              USB cable
-              <span className="text-xs font-normal opacity-80">
+            <Cable className="size-8 mr-4 shrink-0" aria-hidden />
+            <span className="flex flex-col items-start gap-1">
+              <span>USB cable</span>
+              <span className="text-sm font-semibold opacity-80 normal-case tracking-normal">
                 {serialSupported ? "Plug the ESP32 into a USB port" : "Not supported in this browser — use Chrome"}
               </span>
             </span>
           </Button>
-          <Button
-            size="lg"
-            variant="outline"
-            className="h-16 justify-start text-base"
-            onClick={() => handleConnect("keyboard")}
-          >
-            <Keyboard className="size-6" aria-hidden />
-            <span className="flex flex-col items-start">
-              Computer keyboard
-              <span className="text-xs font-normal opacity-80">
-                F D S / J K L act as dots 1-6 (no hardware needed)
-              </span>
-            </span>
-          </Button>
+
         </div>
       </DialogContent>
     </Dialog>
