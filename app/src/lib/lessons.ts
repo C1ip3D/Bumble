@@ -19,7 +19,7 @@ import {
   type DotMask,
 } from "./braille";
 
-export type CourseId = "read" | "write";
+export type CourseId = "read" | "write" | "morse";
 
 /** Path node kinds, mirroring Duolingo's star / dumbbell / book / trophy. */
 export type NodeType = "lesson" | "practice" | "story" | "review";
@@ -295,6 +295,176 @@ function makeCourse(id: CourseId, title: string, shortTitle: string, description
   };
 }
 
+/* ------------------------------------------------------------------ */
+/* Morse code                                                           */
+/* ------------------------------------------------------------------ */
+
+/** International morse code: letter → dit/dah pattern. */
+export const MORSE_TABLE: Record<string, string> = {
+  a: ".-",   b: "-...", c: "-.-.", d: "-..",  e: ".",
+  f: "..-.", g: "--.",  h: "....", i: "..",   j: ".---",
+  k: "-.-",  l: ".-..", m: "--",   n: "-.",   o: "---",
+  p: ".--.", q: "--.-", r: ".-.",  s: "...",  t: "-",
+  u: "..-",  v: "...-", w: ".--",  x: "-..-", y: "-.--", z: "--..",
+};
+
+function morseToSpeech(pattern: string): string {
+  return pattern.split("").map((c) => (c === "." ? "dit" : "dah")).join(" ");
+}
+
+const MORSE_LETTERS = "abcdefghijklmnopqrstuvwxyz".split("");
+
+// First 17 letters introduced across units 1 & 2
+const MORSE_BASICS = ["e", "t", "i", "a", "n", "s", "o", "m", "r", "d", "l", "u", "h", "g", "c", "f", "w"];
+
+const MORSE_CURRICULUM: SectionSpec[] = [
+  {
+    title: "Morse Basics",
+    level: "A1",
+    description: "Simple patterns with just a few dits and dahs",
+    units: [
+      {
+        title: "Simple Signals",
+        description: "E, T, I, A, N, S, O, M — the most common letters",
+        rigor: 1,
+        lessons: [
+          { title: "E and T", letters: ["e", "t"] },
+          { title: "I, A, N", letters: ["i", "a", "n"], review: ["e", "t"] },
+          { title: "S, O, M", letters: ["s", "o", "m"], review: ["e", "t", "i", "a", "n"] },
+          { title: "Practice", nodeType: "practice", review: ["e", "t", "i", "a", "n", "s", "o", "m"] },
+          { title: "Unit Review", nodeType: "review", review: ["e", "t", "i", "a", "n", "s", "o", "m"] },
+        ],
+      },
+      {
+        title: "Growing Signals",
+        description: "R, D, L, U, H, G, C, F, W",
+        rigor: 1,
+        lessons: [
+          { title: "R, D, L", letters: ["r", "d", "l"], review: ["e", "t", "a", "i", "n"] },
+          { title: "U, H, G", letters: ["u", "h", "g"], review: ["r", "d", "l"] },
+          { title: "C, F, W", letters: ["c", "f", "w"], review: ["u", "h", "g"] },
+          { title: "Practice", nodeType: "practice", review: MORSE_BASICS },
+          { title: "Unit Review", nodeType: "review", review: MORSE_BASICS },
+        ],
+      },
+    ],
+  },
+  {
+    title: "Full Alphabet",
+    level: "A2",
+    description: "All 26 letters — harder patterns and mastery",
+    units: [
+      {
+        title: "Longer Codes",
+        description: "K, B, V, J, Y, P, X, Q, Z — the tricky ones",
+        rigor: 2,
+        lessons: [
+          { title: "K, B, V", letters: ["k", "b", "v"], review: ["e", "t", "a", "n", "i", "m"] },
+          { title: "J, Y, P", letters: ["j", "y", "p"], review: ["k", "b", "v"] },
+          { title: "X, Q, Z", letters: ["x", "q", "z"], review: ["j", "y", "p"] },
+          { title: "Practice", nodeType: "practice", review: MORSE_LETTERS },
+          { title: "Unit Review", nodeType: "review", review: MORSE_LETTERS },
+        ],
+      },
+      {
+        title: "Mastery",
+        description: "All 26 letters, mixed and timed",
+        rigor: 3,
+        lessons: [
+          { title: "Mixed Challenge", nodeType: "lesson", review: MORSE_LETTERS },
+          { title: "Speed Round", nodeType: "practice", review: MORSE_LETTERS },
+          { title: "Legendary", nodeType: "review", review: MORSE_LETTERS },
+        ],
+      },
+    ],
+  },
+];
+
+function makeMorseCourse(): Course {
+  let lessonNum = 0;
+  let unitIdx = 0;
+  const colorOffset = 7;
+  return {
+    id: "morse",
+    title: "Morse Code",
+    shortTitle: "Morse",
+    description: "Tap messages with dot 1 — short press for dit, long press for dah.",
+    sections: MORSE_CURRICULUM.map((s, si) => ({
+      id: `morse-s${si + 1}`,
+      title: s.title,
+      level: s.level,
+      description: s.description,
+      units: s.units.map((u) => {
+        const palette = UNIT_COLORS[(unitIdx + colorOffset) % UNIT_COLORS.length];
+        unitIdx += 1;
+        return {
+          id: `morse-u${unitIdx}`,
+          title: u.title,
+          description: u.description,
+          rigor: u.rigor,
+          color: palette.color,
+          colorDark: palette.colorDark,
+          lessons: u.lessons.map((l) => {
+            lessonNum += 1;
+            return {
+              id: `morse-l${lessonNum}`,
+              courseId: "morse" as CourseId,
+              title: l.title,
+              nodeType: l.nodeType ?? "lesson",
+              rigor: u.rigor,
+              letters: l.letters ?? [],
+              review: l.review ?? [],
+              words: [],
+              numbers: [],
+              punctuation: [],
+              sentences: [],
+            };
+          }),
+        };
+      }),
+    })),
+  };
+}
+
+function buildMorseExercises(lesson: Lesson): Exercise[] {
+  const known = uniq([...lesson.letters, ...lesson.review]);
+  const pool = known.length >= 4 ? known : MORSE_LETTERS;
+  const size = targetSize(lesson.nodeType);
+  const ex: Exercise[] = [];
+
+  // Intro new letters for standard lesson nodes
+  if (lesson.nodeType === "lesson") {
+    for (const letter of lesson.letters) {
+      ex.push({ kind: "morseLearn", letter });
+      ex.push({ kind: "morseType", letter });
+    }
+  }
+
+  // MCQ review rounds
+  for (const letter of shuffle(known).slice(0, 3)) {
+    if (pool.length >= 4) {
+      ex.push({ kind: "morseRead", letter, choices: pickChoices(letter, pool, 4) });
+    }
+  }
+
+  // Typing review rounds
+  for (const letter of shuffle(known).slice(0, 2)) {
+    ex.push({ kind: "morseType", letter });
+  }
+
+  // Pad to target size
+  while (ex.length < size) {
+    const letter = known[Math.floor(Math.random() * known.length)];
+    if (Math.random() < 0.6 || pool.length < 4) {
+      ex.push({ kind: "morseType", letter });
+    } else {
+      ex.push({ kind: "morseRead", letter, choices: pickChoices(letter, pool, 4) });
+    }
+  }
+
+  return ex.slice(0, size);
+}
+
 export const COURSES: Course[] = [
   makeCourse(
     "read",
@@ -308,6 +478,7 @@ export const COURSES: Course[] = [
     "Write braille",
     "Type letters, numbers, and whole words on your Bumble keyboard."
   ),
+  makeMorseCourse(),
 ];
 
 export function getCourse(id: CourseId): Course {
@@ -363,7 +534,10 @@ export type Exercise =
   | { kind: "symbolRead"; label: string; spoken: string; masks: DotMask[]; choices: string[] } // numbers & punctuation
   | { kind: "type"; letter: string } // press a letter's dots
   | { kind: "numberType"; value: string } // press a digit's dots
-  | { kind: "word"; word: string }; // spell a word letter by letter
+  | { kind: "word"; word: string } // spell a word letter by letter
+  | { kind: "morseLearn"; letter: string } // intro card: letter + its morse pattern
+  | { kind: "morseType"; letter: string } // tap the morse code for a letter on dot 1
+  | { kind: "morseRead"; letter: string; choices: string[] }; // hear pattern, pick the letter
 
 function shuffle<T>(arr: T[]): T[] {
   const a = [...arr];
@@ -407,7 +581,14 @@ function targetSize(nodeType: NodeType): number {
 /* ----- per-token exercise generators ----- */
 
 function letterPractice(letter: string, pool: string[], rigor: Rigor, isRead: boolean): Exercise {
-  if (!isRead) return { kind: "type", letter };
+  if (!isRead) {
+    // Write course (sighted): mostly type for motor memory; at rigor 2+ mix in visual cell recognition
+    if (rigor >= 2 && Math.random() < 0.3) {
+      return { kind: "read", letter, choices: pickChoices(letter, pool, 4) };
+    }
+    return { kind: "type", letter };
+  }
+  // Read course (blind): audio-only recognition — listen describes dots, read also narrates
   return Math.random() < 0.5
     ? { kind: "read", letter, choices: pickChoices(letter, pool, 4) }
     : { kind: "listen", letter, choices: pickChoices(letter, pool, 4) };
@@ -420,9 +601,16 @@ function letterBank(word: string, rigor: Rigor): string[] {
 }
 
 function wordExercise(word: string, rigor: Rigor, isRead: boolean): Exercise {
-  if (!isRead) return { kind: "word", word };
-  if (rigor >= 2 && word.length <= 5 && Math.random() < 0.45) {
-    return { kind: "wordBuild", word, bank: letterBank(word, rigor) };
+  if (!isRead) {
+    // Write course (sighted): tile-building or typing, both work visually
+    if (rigor >= 2 && word.length <= 5 && Math.random() < 0.45) {
+      return { kind: "wordBuild", word, bank: letterBank(word, rigor) };
+    }
+    return { kind: "word", word };
+  }
+  // Read course (blind): no visual tile-picking — type on board or audio MCQ
+  if (rigor >= 2 && word.length <= 5 && Math.random() < 0.4) {
+    return { kind: "word", word };
   }
   return { kind: "wordRead", word, choices: pickChoices(word, ALL_WORDS, 4) };
 }
@@ -477,6 +665,8 @@ function sentenceExercise(sentence: string, rigor: Rigor): Exercise {
 
 /** Build the exercise sequence for a lesson, shaped by course, kind, and rigor. */
 export function buildExercises(lesson: Lesson): Exercise[] {
+  if (lesson.courseId === "morse") return buildMorseExercises(lesson);
+
   const isRead = lesson.courseId === "read";
   const rigor = lesson.rigor;
   const size = targetSize(lesson.nodeType);
@@ -504,6 +694,8 @@ export function buildExercises(lesson: Lesson): Exercise[] {
   if (lesson.nodeType === "lesson") {
     for (const letter of lesson.letters) {
       ex.push({ kind: "learn", letter });
+      // Blind: type the letter immediately after seeing it, then do recognition
+      if (isRead) ex.push({ kind: "type", letter });
       ex.push(letterPractice(letter, pool, rigor, isRead));
     }
   }
@@ -627,5 +819,17 @@ export function exercisePrompt(ex: Exercise): string {
       return `Type the number ${ex.value}. Numbers use the same dots as the letters A through J.`;
     case "word":
       return `Spell the word: ${ex.word}. ${ex.word.toUpperCase().split("").join(", ")}.`;
+    case "morseLearn": {
+      const pattern = MORSE_TABLE[ex.letter] ?? "";
+      return `New letter: ${ex.letter.toUpperCase()}. In morse code, that is ${morseToSpeech(pattern)}.`;
+    }
+    case "morseType": {
+      const pattern = MORSE_TABLE[ex.letter] ?? "";
+      return `Tap the morse code for ${ex.letter.toUpperCase()} on dot 1. ${morseToSpeech(pattern)}.`;
+    }
+    case "morseRead": {
+      const pattern = MORSE_TABLE[ex.letter] ?? "";
+      return `What letter is ${morseToSpeech(pattern)}? Press ${choiceNarration(ex.choices, (c) => c.toUpperCase())}.`;
+    }
   }
 }

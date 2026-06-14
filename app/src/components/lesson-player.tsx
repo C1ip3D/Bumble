@@ -14,6 +14,7 @@ import {
   getLesson,
   getNextLesson,
   getUnitForLesson,
+  MORSE_TABLE,
   type Exercise,
 } from "@/lib/lessons";
 import {
@@ -80,11 +81,13 @@ export function LessonPlayer({ lessonId }: { lessonId: string }) {
     : exercise.kind === "read" ||
         exercise.kind === "listen" ||
         exercise.kind === "wordRead" ||
-        exercise.kind === "symbolRead"
+        exercise.kind === "symbolRead" ||
+        exercise.kind === "morseRead"
       ? "mcq"
       : exercise.kind === "type" ||
           exercise.kind === "word" ||
-          exercise.kind === "numberType"
+          exercise.kind === "numberType" ||
+          exercise.kind === "morseType"
         ? "type"
         : null;
 
@@ -93,6 +96,18 @@ export function LessonPlayer({ lessonId }: { lessonId: string }) {
     if (!isGated) return;
     speak("Please connect your BumbleBoard to begin this lesson.");
   }, [isGated]);
+
+  // Auto-switch BumbleBoard mode whenever the exercise type changes.
+  useEffect(() => {
+    if (!boardMode || connStatus !== "connected") return;
+    if (boardMode === "mcq") {
+      sendCommand(0x11);
+    } else if (lesson.courseId === "morse") {
+      sendCommand(0x12);
+    } else {
+      sendCommand(0x10);
+    }
+  }, [boardMode, lesson.courseId, connStatus, sendCommand]);
 
   // Speak each new exercise's prompt.
   useEffect(() => {
@@ -189,7 +204,9 @@ export function LessonPlayer({ lessonId }: { lessonId: string }) {
   /* ----- answer checking ----- */
 
   const targetLetter: string | null =
-    exercise && (exercise.kind === "type" || exercise.kind === "learn")
+    exercise &&
+    (exercise.kind === "type" || exercise.kind === "learn" ||
+     exercise.kind === "morseType" || exercise.kind === "morseLearn")
       ? exercise.letter
       : exercise?.kind === "numberType"
         ? DIGIT_TO_LETTER[exercise.value]
@@ -218,6 +235,11 @@ export function LessonPlayer({ lessonId }: { lessonId: string }) {
         } else {
           handleWrongAttempt(input, expected);
         }
+      } else if (exercise.kind === "morseType") {
+        const pattern = MORSE_TABLE[exercise.letter] ?? "";
+        if (input === exercise.letter)
+          handleCorrect(`${exercise.letter.toUpperCase()} — ${pattern}.`);
+        else handleWrongAttempt(input, exercise.letter);
       }
     },
     [exercise, feedback.state, wordPos, handleCorrect, handleWrongAttempt],
@@ -251,6 +273,9 @@ export function LessonPlayer({ lessonId }: { lessonId: string }) {
         const letter = maskToLetter(e.mask);
         if (letter) checkLetter(letter);
         else handleWrongAttempt(null, targetLetter ?? "");
+      } else if (e.type === "char" && /^[a-z]$/.test(e.char)) {
+        // Morse mode: firmware decoded the pattern to ASCII
+        if (exercise.kind === "morseType") checkLetter(e.char);
       }
     }
   });
@@ -383,7 +408,7 @@ export function LessonPlayer({ lessonId }: { lessonId: string }) {
             className="mr-1 rounded-md px-2 py-0.5 text-white"
             style={{ backgroundColor: unit.color }}
           >
-            {lesson.courseId === "read" ? "Reading" : "Writing"}
+            {lesson.courseId === "read" ? "Reading" : lesson.courseId === "morse" ? "Morse" : "Writing"}
           </span>
           {unit.title} · {lesson.title}
           {/* BumbleBoard mode badge */}
@@ -524,13 +549,6 @@ function ExerciseView({
 }) {
   const locked = feedback.state === "correct";
 
-  // Read course: learn exercises auto-dismiss after 5 s — no "Got it" for keyboard-only users.
-  useEffect(() => {
-    if (exercise.kind !== "learn" || !isReadCourse) return;
-    const timer = setTimeout(onContinue, 5000);
-    return () => clearTimeout(timer);
-  }, [exercise.kind, isReadCourse, onContinue]);
-
   switch (exercise.kind) {
     case "learn":
       return (
@@ -547,9 +565,7 @@ function ExerciseView({
               {exercise.letter.toUpperCase()} is {describeDots(exercise.letter)}
             </p>
             {isReadCourse ? (
-              <p className="text-sm text-muted-foreground">
-                Continuing in 5 seconds…
-              </p>
+              <CountdownDismiss onContinue={onContinue} />
             ) : (
               <Button size="lg" onClick={onContinue}>
                 Got it <ArrowRight aria-hidden />
@@ -693,7 +709,7 @@ function ExerciseView({
             )}
             {hardwareConnected ? (
               <p className="text-lg text-muted-foreground">
-                Press the dots on your BumbleBoard.
+                Hold the dots on your BumbleBoard, then press Enter.
               </p>
             ) : (
               <>
@@ -741,7 +757,7 @@ function ExerciseView({
             </div>
             {hardwareConnected ? (
               <p className="text-lg text-muted-foreground">
-                Type each letter on your BumbleBoard.
+                Hold the dots for each letter, then press Enter.
               </p>
             ) : (
               <>
@@ -759,7 +775,192 @@ function ExerciseView({
           </CardContent>
         </Card>
       );
+
+    case "morseLearn": {
+      const pattern = MORSE_TABLE[exercise.letter] ?? "";
+      return (
+        <Card>
+          <CardContent className="flex flex-col items-center gap-6 p-8">
+            <h2 className="text-xl font-semibold">New letter</h2>
+            <span className="text-7xl font-bold" aria-label={`Letter ${exercise.letter.toUpperCase()}`}>
+              {exercise.letter.toUpperCase()}
+            </span>
+            <MorsePattern pattern={pattern} />
+            <p className="font-mono text-2xl text-muted-foreground" aria-hidden>{pattern}</p>
+            <p className="text-lg text-muted-foreground">
+              {pattern.split("").map((c) => (c === "." ? "dit" : "dah")).join(" ")}
+            </p>
+            <CountdownDismiss onContinue={onContinue} />
+          </CardContent>
+        </Card>
+      );
+    }
+
+    case "morseType": {
+      const pattern = MORSE_TABLE[exercise.letter] ?? "";
+      return (
+        <Card>
+          <CardContent className="flex flex-col items-center gap-6 p-8">
+            <h2 className="text-xl font-semibold">
+              Tap morse for{" "}
+              <span className="text-3xl font-bold">{exercise.letter.toUpperCase()}</span>
+            </h2>
+            <MorsePattern pattern={pattern} />
+            <p className="font-mono text-xl text-muted-foreground" aria-hidden>{pattern}</p>
+            {hardwareConnected ? (
+              <p className="text-lg text-muted-foreground">
+                Press dot 1: short = dit (·), long = dah (−). Wait 0.7 s to confirm.
+              </p>
+            ) : (
+              <SoftMorseInput
+                expected={exercise.letter}
+                onCorrect={onCorrect}
+                onWrong={onWrong}
+                locked={locked}
+              />
+            )}
+          </CardContent>
+        </Card>
+      );
+    }
+
+    case "morseRead": {
+      const pattern = MORSE_TABLE[exercise.letter] ?? "";
+      return (
+        <Card>
+          <CardContent className="flex flex-col items-center gap-6 p-8">
+            <h2 className="text-xl font-semibold">Which letter is this?</h2>
+            <MorsePattern pattern={pattern} />
+            <p className="font-mono text-2xl text-muted-foreground" aria-hidden>{pattern}</p>
+            <Button
+              variant="outline"
+              size="lg"
+              className="h-16 px-6"
+              onClick={() => speak(exercisePrompt(exercise))}
+              aria-label="Hear the morse pattern again"
+            >
+              <Volume2 aria-hidden className="size-7" /> Hear again
+            </Button>
+            <ChoiceGrid
+              choices={exercise.choices}
+              onPick={(c) => onChoice(c, exercise.letter)}
+              onFocusSpeak={(c) => speakChar(c)}
+              locked={locked}
+              big
+              showDotLabels
+            />
+          </CardContent>
+        </Card>
+      );
+    }
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Morse helpers                                                        */
+
+function CountdownDismiss({ onContinue }: { onContinue: () => void }) {
+  const [secs, setSecs] = useState(5);
+
+  useEffect(() => {
+    if (secs <= 0) { onContinue(); return; }
+    const t = setTimeout(() => setSecs((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [secs, onContinue]);
+
+  return (
+    <p className="text-sm text-muted-foreground">Continuing in {secs}…</p>
+  );
+}
+
+function MorsePattern({ pattern }: { pattern: string }) {
+  return (
+    <div className="flex items-center justify-center gap-2" aria-hidden>
+      {pattern.split("").map((c, i) =>
+        c === "." ? (
+          <div key={i} className="size-4 rounded-full bg-foreground" />
+        ) : (
+          <div key={i} className="h-4 w-10 rounded-full bg-foreground" />
+        ),
+      )}
+    </div>
+  );
+}
+
+function SoftMorseInput({
+  expected,
+  onCorrect,
+  onWrong,
+  locked,
+}: {
+  expected: string;
+  onCorrect: (detail?: string) => void;
+  onWrong: (attempted: string | null, answer: string) => void;
+  locked: boolean;
+}) {
+  const [pattern, setPattern] = useState("");
+
+  function submit() {
+    const decoded =
+      Object.entries(MORSE_TABLE).find(([, p]) => p === pattern)?.[0] ?? null;
+    if (decoded === expected) {
+      onCorrect(`${expected.toUpperCase()} — ${MORSE_TABLE[expected] ?? ""}.`);
+    } else {
+      onWrong(decoded, expected);
+      setPattern("");
+    }
+  }
+
+  return (
+    <div className="flex flex-col items-center gap-4">
+      <div
+        className="flex min-h-10 items-center gap-2 rounded-xl border-2 border-border px-6 py-2"
+        aria-label={`Current pattern: ${pattern || "empty"}`}
+      >
+        {pattern ? (
+          pattern.split("").map((c, i) =>
+            c === "." ? (
+              <div key={i} className="size-3 rounded-full bg-foreground" />
+            ) : (
+              <div key={i} className="h-3 w-8 rounded-full bg-foreground" />
+            ),
+          )
+        ) : (
+          <span className="text-sm text-muted-foreground">Tap dit or dah…</span>
+        )}
+      </div>
+      <div className="flex gap-3">
+        <Button
+          variant="outline"
+          size="lg"
+          onClick={() => setPattern((p) => p + ".")}
+          disabled={locked || pattern.length >= 7}
+        >
+          · dit
+        </Button>
+        <Button
+          variant="outline"
+          size="lg"
+          onClick={() => setPattern((p) => p + "-")}
+          disabled={locked || pattern.length >= 7}
+        >
+          − dah
+        </Button>
+      </div>
+      <div className="flex gap-3">
+        <Button
+          variant="outline"
+          onClick={() => setPattern("")}
+          disabled={locked || !pattern}
+        >
+          Clear
+        </Button>
+        <Button size="lg" onClick={submit} disabled={locked || !pattern}>
+          Submit
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 /* ------------------------------------------------------------------ */

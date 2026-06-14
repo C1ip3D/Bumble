@@ -22,33 +22,40 @@ export default function PracticePage() {
   const { status } = useConnection();
   const [text, setText] = useState("");
   const [lastMask, setLastMask] = useState<DotMask>(0);
+  const [pendingMask, setPendingMask] = useState<DotMask>(0);
   const [readText, setReadText] = useState("hello");
 
-  useBrailleInput(
-    useCallback((e: BrailleInput) => {
-      if (e.type === "backspace") {
-        setText((t) => t.slice(0, -1));
-        speak("deleted");
-        return;
-      }
-      let char: string | undefined;
-      let mask: DotMask | undefined;
-      if (e.type === "char") {
-        char = e.char;
-        mask = letterToMask(e.char);
-      } else {
-        mask = e.mask;
-        char = maskToLetter(e.mask);
-      }
-      if (mask !== undefined) setLastMask(mask);
-      if (char) {
-        setText((t) => t + char);
-        speakChar(char);
-      } else if (e.type === "dots") {
-        speak("unknown pattern");
-      }
-    }, [])
-  );
+  const handleBrailleEvent = useCallback((e: BrailleInput) => {
+    if (e.type === "backspace") {
+      setText((t) => t.slice(0, -1));
+      speak("deleted");
+      return;
+    }
+    let char: string | undefined;
+    let mask: DotMask | undefined;
+    if (e.type === "char") {
+      char = e.char;
+      mask = letterToMask(e.char);
+    } else {
+      mask = e.mask;
+      char = maskToLetter(e.mask);
+    }
+    if (mask !== undefined) setLastMask(mask);
+    if (char) {
+      setText((t) => t + char);
+      speakChar(char);
+    } else if (e.type === "dots") {
+      speak("unknown pattern");
+    }
+  }, []);
+
+  const confirmPending = useCallback(() => {
+    if (pendingMask === 0) return;
+    handleBrailleEvent({ type: "dots", mask: pendingMask });
+    setPendingMask(0);
+  }, [pendingMask, handleBrailleEvent]);
+
+  useBrailleInput(handleBrailleEvent);
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
@@ -82,6 +89,28 @@ export default function PracticePage() {
               >
                 {text || <span className="text-muted-foreground">Waiting for input…</span>}
               </div>
+
+              {/* Chord input — tap dots then press Enter (or use BumbleBoard + Enter key) */}
+              <div className="flex flex-col items-center gap-3">
+                <p className="text-sm text-muted-foreground">
+                  Hold dots, then press Enter on your BumbleBoard — or tap dots below and press Enter
+                </p>
+                <BrailleCell
+                  mask={pendingMask}
+                  dotSize={28}
+                  onChange={setPendingMask}
+                  label="Tap dots to build a chord"
+                />
+                <Button
+                  size="lg"
+                  onClick={confirmPending}
+                  disabled={pendingMask === 0}
+                  aria-label="Confirm chord (Enter)"
+                >
+                  Enter
+                </Button>
+              </div>
+
               <div className="flex items-center gap-6">
                 <BrailleCell mask={lastMask} label={`Last cell typed: ${maskToLetter(lastMask)?.toUpperCase() ?? "none"}`} />
                 <div className="text-muted-foreground">
